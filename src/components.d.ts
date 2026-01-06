@@ -12,7 +12,6 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AlertBanner: typeof import('./components/alertBanner.vue')['default']
-    HelloWorld: typeof import('./components/HelloWorld.vue')['default']
     PrescriptionForm: typeof import('./components/prescriptionForm.vue')['default']
     PrescriptionList: typeof import('./components/prescriptionList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

@@ -35,13 +35,19 @@
   const chevauchementAutorise = ref(false)
 
   const quantite = computed(() => prisesParJour.value * duree.value)
-  const dateFin = computed(() => date.value ? getDateFin(date.value, duree.value) : '')
-  const dateRenouvellement = computed(() => dateFin.value ? getDateRenouvellement(dateFin.value) : '')
+  const dateFin = computed(() => {
+    const val = date.value ? getDateFin(date.value, duree.value) : ''
+    return val ?? ''
+  })
+  const dateRenouvellement = computed(() => {
+    const val = dateFin.value ? getDateRenouvellement(dateFin.value) : ''
+    return val ?? ''
+  })
 
   const validation = computed(() =>
     validatePrescription({
       id: '',
-      date: date.value,
+      date: date.value ?? '',
       posologie: posologie.value,
       prisesParJour: prisesParJour.value,
       duree: duree.value,
@@ -58,7 +64,7 @@
     const id = Date.now().toString()
     addPrescription({
       id,
-      date: date.value,
+      date: date.value ?? '',
       posologie: posologie.value,
       prisesParJour: prisesParJour.value,
       duree: duree.value,

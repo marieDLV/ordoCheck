@@ -107,7 +107,7 @@ function filterByStatus(status: 'conforme' | 'a_verifier' | 'non_conforme' | 'al
 
 // Historique toujours visible, trié par date décroissante
 const sortedPrescriptions = computed(() =>
-  prescriptions.value.toSorted((a, b) => b.date.localeCompare(a.date)),
+  [...prescriptions.value].sort((a: Prescription, b: Prescription) => b.date.localeCompare(a.date)),
 )
 
 function getTotalGelules(p: Prescription): number {
