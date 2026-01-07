@@ -8,11 +8,10 @@
       <v-text-field v-model.number="duree" label="Durée (jours)" required type="number" />
       <v-checkbox v-model="chevauchementAutorise" label="Chevauchement autorisé" />
       <v-btn color="primary" type="submit">Ajouter</v-btn>
-      <AlertBanner :motifs="validation.motifs" :status="validation.status" />
-      <div v-if="date && posologie && prisesParJour && duree" class="mt-4">
+      <div v-if="hasSubmitted" class="mt-4">
         <v-alert dense type="info">
-          Tu prends {{ prisesParJour }} gélule(s) par jour, ton traitement se termine le {{ dateFin }}.
-          Renouvellement à prévoir à partir du {{ dateRenouvellement }}.
+          Tu prends {{ prisesParJour }} gélule(s) par jour, ton traitement se termine le {{ formatDate(dateFin) }}.
+          Renouvellement à prévoir à partir du {{ formatDate(dateRenouvellement) }}.
         </v-alert>
       </div>
     </v-form>
@@ -20,10 +19,8 @@
 </template>
 
 <script setup lang="ts">
-  import type { Prescription } from '../interfaces/prescriptions'
   import { computed, ref } from 'vue'
   import { usePrescriptions } from '../composables/usePrescriptions'
-  import AlertBanner from './alertBanner.vue'
 
   const { addPrescription, validatePrescription, getDateFin, getDateRenouvellement } = usePrescriptions()
 
@@ -44,23 +41,10 @@
     return val ?? ''
   })
 
-  const validation = computed(() =>
-    validatePrescription({
-      id: '',
-      date: date.value ?? '',
-      posologie: posologie.value,
-      prisesParJour: prisesParJour.value,
-      duree: duree.value,
-      quantite: quantite.value,
-      chevauchementAutorise: chevauchementAutorise.value,
-      dateFin: dateFin.value,
-      dateRenouvellement: dateRenouvellement.value,
-      status: 'conforme',
-      motifs: [],
-    }),
-  )
+  const hasSubmitted = ref(false)
 
   function submit () {
+    hasSubmitted.value = true
     const id = Date.now().toString()
     addPrescription({
       id,
@@ -81,5 +65,11 @@
     prisesParJour.value = 1
     duree.value = 28
     chevauchementAutorise.value = false
+  }
+  function formatDate (dateStr: string | undefined): string {
+    if (!dateStr) return ''
+    const d = new Date(dateStr)
+    if (Number.isNaN(d.getTime())) return dateStr as string
+    return d.toLocaleDateString('fr-FR')
   }
 </script>

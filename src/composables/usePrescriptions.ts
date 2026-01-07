@@ -51,20 +51,22 @@ function validatePrescription(p: Prescription): PrescriptionValidation {
 
   // Chevauchement
   for (const prev of prescriptions.value) {
-    if (prev.id !== p.id) {
-      const prevStart = new Date(prev.date)
-      const prevEnd = new Date(prevStart)
-      prevEnd.setDate(prevStart.getDate() + prev.duree - 1)
-      if (
-        (startDate <= prevEnd && endDate >= prevStart)
-      ) {
-        if (p.chevauchementAutorise) {
-          motifs.push('Chevauchement autorisé')
-        } else {
-          motifs.push('Chevauchement avec une autre ordonnance')
-          if (status !== 'non_conforme') {
-            status = 'a_verifier'
-          }
+    // Ignore la prescription en cours d'ajout (pas encore dans la liste)
+    if (!prev.id || !p.id || prev.id === p.id) {
+      continue
+    }
+    const prevStart = new Date(prev.date)
+    const prevEnd = new Date(prevStart)
+    prevEnd.setDate(prevStart.getDate() + prev.duree - 1)
+    if (
+      (startDate <= prevEnd && endDate >= prevStart)
+    ) {
+      if (p.chevauchementAutorise) {
+        motifs.push('Chevauchement autorisé')
+      } else {
+        motifs.push('Chevauchement avec une autre ordonnance')
+        if (status !== 'non_conforme') {
+          status = 'a_verifier'
         }
       }
     }

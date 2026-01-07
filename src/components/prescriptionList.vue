@@ -1,5 +1,5 @@
 <template>
-  <v-row class="mb-2">
+  <v-row class="mb-2 mt-2">
     <v-col cols="12" sm="6">
       <v-select
         v-model="selectedStatus"
