@@ -1,25 +1,39 @@
 import type { Prescription, PrescriptionValidation } from '../interfaces/prescriptions'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const STORAGE_KEY = 'prescriptions'
 
-function loadPrescriptions(): Prescription[] {
-  const raw = localStorage.getItem(STORAGE_KEY)
-  return raw ? JSON.parse(raw) : []
+function loadPrescriptions (): Prescription[] {
+  if (typeof window === 'undefined') {
+    return []
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
 }
 
-function savePrescriptions(prescriptions: Prescription[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(prescriptions))
+function savePrescriptions (prescriptions: Prescription[]) {
+  if (typeof window === 'undefined') {
+    return
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(prescriptions))
+  } catch {
+    // ignore
+  }
 }
 
 const prescriptions = ref<Prescription[]>(loadPrescriptions())
+watch(prescriptions, val => savePrescriptions(val), { deep: true })
 
-function removePrescription(id: string) {
+function removePrescription (id: string) {
   prescriptions.value = prescriptions.value.filter(p => p.id !== id)
-  savePrescriptions(prescriptions.value)
 }
 
-function validatePrescription(p: Prescription): PrescriptionValidation {
+function validatePrescription (p: Prescription): PrescriptionValidation {
   const motifs: string[] = []
   let status: 'conforme' | 'a_verifier' | 'non_conforme' = 'conforme'
   const startDate = new Date(p.date)
@@ -78,51 +92,45 @@ function validatePrescription(p: Prescription): PrescriptionValidation {
   }
 }
 
-function getDateFin(date: string, duree: number): string {
+function getDateFin (date: string, duree: number): string {
   const d = new Date(date)
   d.setDate(d.getDate() + duree - 1)
   return d.toISOString().split('T')[0] || ''
 }
 
-function getDateRenouvellement(dateFin: string): string {
+function getDateRenouvellement (dateFin: string): string {
   const d = new Date(dateFin)
   d.setDate(d.getDate() + 1)
   return d.toISOString().split('T')[0] || ''
 }
 
-function addPrescription(p: Prescription) {
+function addPrescription (p: Prescription) {
   p.dateFin = getDateFin(p.date, p.duree)
   p.dateRenouvellement = getDateRenouvellement(p.dateFin)
   const validation = validatePrescription(p)
   p.status = validation.status
   p.motifs = validation.motifs
   prescriptions.value.push(p)
-  savePrescriptions(prescriptions.value)
 }
 
-function filterByStatus(status: 'conforme' | 'a_verifier' | 'non_conforme' | 'all') {
+function filterByStatus (status: 'conforme' | 'a_verifier' | 'non_conforme' | 'all') {
   if (status === 'all') {
     return prescriptions.value
   }
   return prescriptions.value.filter(p => p.status === status)
 }
 
-// Historique toujours visible, trié par date décroissante
+// Historique toujours visible, trié par date décroissante (timestamp)
 const sortedPrescriptions = computed(() =>
-  [...prescriptions.value].sort((a: Prescription, b: Prescription) => b.date.localeCompare(a.date)),
+  [...prescriptions.value].sort((a: Prescription, b: Prescription) => new Date(b.date).getTime() - new Date(a.date).getTime()),
 )
 
-function getTotalGelules(p: Prescription): number {
-  return p.prisesParJour * p.duree
-}
-
-export function usePrescriptions() {
+export function usePrescriptions () {
   return {
     prescriptions,
     addPrescription,
     removePrescription,
     validatePrescription,
-    getTotalGelules,
     getDateFin,
     getDateRenouvellement,
     filterByStatus,
