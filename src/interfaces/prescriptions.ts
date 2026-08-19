@@ -2,6 +2,7 @@ export type PrescriptionStatus = 'conforme' | 'a_verifier' | 'non_conforme'
 
 export interface Prescription {
   id: string
+  medicament: string
   date: string // ISO
   posologie: number // mg/prise
   prisesParJour: number

@@ -18,7 +18,10 @@
             <v-icon left size="16">{{ STATUS_ICON[p.status] }}</v-icon>
             {{ STATUS_LABEL[p.status] }}
           </v-chip>
-          <strong>{{ formatDate(p.date) }}</strong> - {{ p.posologie }}mg x {{ p.prisesParJour }} prises/jour, {{ p.duree }} jours
+          <strong>{{ p.medicament || 'Médicament non renseigné' }}</strong>
+          <span class="text-medium-emphasis"> - {{ formatDate(p.date) }}</span>
+          <br>
+          {{ p.posologie }}mg x {{ p.prisesParJour }} prises/jour, {{ p.duree }} jours
           <br>
           Fin: {{ formatDate(p.dateFin) }} | Renouvellement: {{ formatDate(p.dateRenouvellement) }} | Total: {{ p.quantite }} gélules
           <div v-if="Array.isArray(p.motifs) && p.motifs.length > 0">
