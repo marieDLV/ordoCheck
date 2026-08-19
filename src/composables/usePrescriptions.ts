@@ -1,8 +1,10 @@
-import type { Prescription, PrescriptionValidation } from '../interfaces/prescriptions'
+import type { Prescription, PrescriptionReminder, PrescriptionValidation } from '../interfaces/prescriptions'
 import { computed, ref, watch } from 'vue'
 
 const STORAGE_KEY = 'prescriptions'
 const DEFAULT_QUANTITE_PAR_BOITE = 28
+const RENEWAL_REMINDER_DAYS = 5
+const PHARMACY_PRESENTATION_DAYS = 3
 
 function loadPrescriptions(): Prescription[] {
   if (typeof window === 'undefined') {
@@ -23,21 +25,28 @@ function normalizePrescription(prescription: Partial<Prescription>): Prescriptio
   const quantiteParBoite = Number(prescription.quantiteParBoite) || DEFAULT_QUANTITE_PAR_BOITE
   const quantite = prisesParJour * duree
   const boitesNecessaires = Math.ceil(quantite / quantiteParBoite)
+  const fallbackDate = new Date().toISOString().split('T')[0] || ''
+  const date = prescription.date || prescription.dateDelivrancePharmacie || prescription.dateOrdonnance || fallbackDate
+  const dateOrdonnance = prescription.dateOrdonnance || prescription.date || fallbackDate
 
   return {
     id: prescription.id || Date.now().toString(),
     medicament: prescription.medicament || '',
-    date: prescription.date || new Date().toISOString().split('T')[0] || '',
+    date,
+    dateOrdonnance,
+    dateDelivrancePharmacie: prescription.dateDelivrancePharmacie || '',
     posologie: Number(prescription.posologie) || 1,
+    posologieUnite: prescription.posologieUnite || 'mg',
     prisesParJour,
     duree,
     quantite,
+    formeUnite: prescription.formeUnite || 'gélule',
     quantiteParBoite,
     boitesNecessaires,
     stockRestant: boitesNecessaires * quantiteParBoite - quantite,
     chevauchementAutorise: prescription.chevauchementAutorise || false,
-    dateFin: prescription.dateFin || getDateFin(prescription.date || new Date().toISOString().split('T')[0] || '', duree),
-    dateRenouvellement: prescription.dateRenouvellement || getDateRenouvellement(prescription.dateFin || getDateFin(prescription.date || new Date().toISOString().split('T')[0] || '', duree)),
+    dateFin: prescription.dateFin || getDateFin(date, duree),
+    dateRenouvellement: prescription.dateRenouvellement || getDateRenouvellement(prescription.dateFin || getDateFin(date, duree)),
     status: prescription.status || 'conforme',
     motifs: prescription.motifs || [],
   }
@@ -79,6 +88,7 @@ function validatePrescription(p: Prescription): PrescriptionValidation {
   const startDate = new Date(p.date)
   const endDate = new Date(startDate)
   endDate.setDate(startDate.getDate() + p.duree - 1)
+  const prescriptionDate = new Date(p.dateOrdonnance)
 
   // Durée max 28 jours
   if (p.duree > 28) {
@@ -98,11 +108,11 @@ function validatePrescription(p: Prescription): PrescriptionValidation {
     status = 'non_conforme'
   }
 
-  // Aller à la pharmacie dans les 3 jours
+  // Présenter l'ordonnance à la pharmacie dans les 3 jours
   const now = new Date()
-  const diffDays = Math.floor((now.getTime() - startDate.getTime()) / (1000 * 3600 * 24))
-  if (diffDays > 3) {
-    motifs.push('Ordonnance périmée, aller à la pharmacie dans les 3 jours')
+  const diffDays = Math.floor((now.getTime() - prescriptionDate.getTime()) / (1000 * 3600 * 24))
+  if (!p.dateDelivrancePharmacie && diffDays > PHARMACY_PRESENTATION_DAYS) {
+    motifs.push('Ordonnance à vérifier : présentation à la pharmacie au-delà de 3 jours')
     if (status !== 'non_conforme') {
       status = 'a_verifier'
     }
@@ -202,6 +212,60 @@ const sortedPrescriptions = computed(() =>
   [...prescriptions.value].sort((a: Prescription, b: Prescription) => new Date(b.date).getTime() - new Date(a.date).getTime()),
 )
 
+const currentPrescriptions = computed(() => {
+  const today = new Date().toISOString().split('T')[0] || ''
+  return sortedPrescriptions.value.filter(p => p.date <= today && p.dateFin >= today)
+})
+
+const reminders = computed<PrescriptionReminder[]>(() => {
+  const today = new Date()
+  return prescriptions.value.flatMap(p => getPrescriptionReminders(p, today))
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+})
+
+function getPrescriptionReminders(p: Prescription, today: Date): PrescriptionReminder[] {
+  const items: PrescriptionReminder[] = []
+  const renewalDate = new Date(p.dateRenouvellement)
+  const daysBeforeRenewal = Math.ceil((renewalDate.getTime() - today.getTime()) / (1000 * 3600 * 24))
+
+  if (daysBeforeRenewal >= 0 && daysBeforeRenewal <= RENEWAL_REMINDER_DAYS) {
+    items.push({
+      id: `${p.id}-renouvellement`,
+      prescriptionId: p.id,
+      type: 'renouvellement',
+      message: `${p.medicament || 'Traitement'} : renouvellement à prévoir le ${formatDate(p.dateRenouvellement)}.`,
+      severity: daysBeforeRenewal <= 1 ? 'warning' : 'info',
+      date: p.dateRenouvellement,
+    })
+  }
+
+  if (!p.dateDelivrancePharmacie) {
+    const prescriptionDate = new Date(p.dateOrdonnance)
+    const daysSincePrescription = Math.floor((today.getTime() - prescriptionDate.getTime()) / (1000 * 3600 * 24))
+    if (daysSincePrescription >= 0) {
+      const remainingDays = PHARMACY_PRESENTATION_DAYS - daysSincePrescription
+      items.push({
+        id: `${p.id}-presentation`,
+        prescriptionId: p.id,
+        type: 'presentation_pharmacie',
+        message: remainingDays >= 0
+          ? `${p.medicament || 'Ordonnance'} : à présenter à la pharmacie sous ${remainingDays} jour(s).`
+          : `${p.medicament || 'Ordonnance'} : délai de présentation pharmacie dépassé de ${Math.abs(remainingDays)} jour(s).`,
+        severity: remainingDays < 0 ? 'error' : remainingDays <= 1 ? 'warning' : 'info',
+        date: p.dateOrdonnance,
+      })
+    }
+  }
+
+  return items
+}
+
+function formatDate(dateStr: string): string {
+  const [year, month, day] = dateStr.split('-')
+  if (!year || !month || !day) return dateStr
+  return `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year}`
+}
+
 export function usePrescriptions() {
   return {
     prescriptions,
@@ -216,5 +280,7 @@ export function usePrescriptions() {
     getDateRenouvellement,
     filterByStatus,
     sortedPrescriptions,
+    currentPrescriptions,
+    reminders,
   }
 }

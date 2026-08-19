@@ -40,13 +40,29 @@
         {{ formError }}
       </v-alert>
       <v-text-field v-model.trim="medicament" label="Nom du médicament" required />
-      <v-text-field v-model="date" label="Date de l'ordonnance" required type="date" />
-      <v-text-field v-model.number="posologie" label="Posologie (mg/prise)" required type="number" />
+      <v-text-field v-model="dateOrdonnance" label="Date de l'ordonnance" required type="date" />
+      <v-text-field v-model="dateDelivrancePharmacie" clearable label="Date de délivrance pharmacie" type="date" />
+      <v-text-field v-model="date" label="Début du traitement" type="date" />
+      <v-row dense>
+        <v-col cols="8">
+          <v-text-field v-model.number="posologie" label="Posologie par prise" required type="number" />
+        </v-col>
+        <v-col cols="4">
+          <v-select v-model="posologieUnite" :items="posologieUnites" label="Unité" />
+        </v-col>
+      </v-row>
       <v-text-field v-model.number="prisesParJour" label="Nombre de prises/jour" required type="number" />
       <v-text-field v-model.number="duree" label="Durée (jours)" required type="number" />
-      <v-text-field v-model.number="quantiteParBoite" label="Quantité par boîte" required type="number" />
+      <v-row dense>
+        <v-col cols="8">
+          <v-text-field v-model.number="quantiteParBoite" label="Quantité par boîte" required type="number" />
+        </v-col>
+        <v-col cols="4">
+          <v-select v-model="formeUnite" :items="formeUnites" label="Forme" />
+        </v-col>
+      </v-row>
       <v-alert class="mb-3" density="compact" type="info" variant="tonal">
-        Il faut {{ boitesNecessaires }} boîte(s), avec {{ stockRestant }} gélule(s) restantes après le traitement.
+        Il faut {{ boitesNecessaires }} boîte(s), avec {{ stockRestant }} {{ formatUnit(formeUnite, stockRestant) }} restant(s) après le traitement.
       </v-alert>
       <v-checkbox v-model="chevauchementAutorise" label="Chevauchement autorisé" />
       <div class="d-flex ga-2">
@@ -55,7 +71,7 @@
       </div>
       <div v-if="hasSubmitted" class="mt-4">
         <v-alert dense type="info">
-          Tu prends {{ prisesParJour }} gélule(s) par jour, ton traitement se termine le {{ formatDate(dateFin) }}.
+          Tu prends {{ prisesParJour }} {{ formatUnit(formeUnite, prisesParJour) }} par jour, ton traitement se termine le {{ formatDate(dateFin) }}.
           Renouvellement à prévoir à partir du {{ formatDate(dateRenouvellement) }}.
         </v-alert>
       </div>
@@ -64,7 +80,7 @@
 </template>
 
 <script setup lang="ts">
-  import type { Prescription } from '../interfaces/prescriptions'
+  import type { FormeUnite, PosologieUnite, Prescription } from '../interfaces/prescriptions'
   import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import { recognize } from 'tesseract.js'
   import { usePrescriptions } from '../composables/usePrescriptions'
@@ -74,9 +90,13 @@
   const today = new Date().toISOString().split('T')[0]
   const medicament = ref('')
   const date = ref(today)
+  const dateOrdonnance = ref(today)
+  const dateDelivrancePharmacie = ref('')
   const posologie = ref(20)
+  const posologieUnite = ref<PosologieUnite>('mg')
   const prisesParJour = ref(1)
   const duree = ref(28)
+  const formeUnite = ref<FormeUnite>('gélule')
   const quantiteParBoite = ref(28)
   const chevauchementAutorise = ref(false)
   const prescriptionImage = ref<File | null>(null)
@@ -101,6 +121,8 @@
   })
 
   const hasSubmitted = ref(false)
+  const posologieUnites: PosologieUnite[] = ['mg', 'g', 'µg', 'ml']
+  const formeUnites: FormeUnite[] = ['comprimé', 'gélule', 'patch', 'ml', 'unité']
 
   onBeforeUnmount(() => {
     clearPrescriptionImage()
@@ -111,9 +133,13 @@
 
     medicament.value = prescription.medicament
     date.value = prescription.date
+    dateOrdonnance.value = prescription.dateOrdonnance
+    dateDelivrancePharmacie.value = prescription.dateDelivrancePharmacie
     posologie.value = prescription.posologie
+    posologieUnite.value = prescription.posologieUnite
     prisesParJour.value = prescription.prisesParJour
     duree.value = prescription.duree
+    formeUnite.value = prescription.formeUnite
     quantiteParBoite.value = prescription.quantiteParBoite
     chevauchementAutorise.value = prescription.chevauchementAutorise || false
     formError.value = ''
@@ -181,6 +207,7 @@
     const normalizedText = normalizeOcrText(text)
     const extractedMedicament = extractMedicament(text)
     const extractedDate = extractDate(normalizedText)
+    const extractedDateDelivrance = extractDateFromLabel(normalizedText, /(?:delivrance|pharmacie|delivre)/i)
     const extractedPosologie = extractNumber(normalizedText, [
       /(?:posologie|dosage)\D{0,20}(\d+(?:[,.]\d+)?)\s*(?:mg|milligrammes?)/i,
       /(\d+(?:[,.]\d+)?)\s*(?:mg|milligrammes?)/i,
@@ -203,8 +230,14 @@
       detectedFields.push('médicament')
     }
     if (extractedDate) {
-      date.value = extractedDate
-      detectedFields.push('date')
+      dateOrdonnance.value = extractedDate
+      date.value = dateDelivrancePharmacie.value || extractedDate
+      detectedFields.push('date ordonnance')
+    }
+    if (extractedDateDelivrance) {
+      dateDelivrancePharmacie.value = extractedDateDelivrance
+      date.value = extractedDateDelivrance
+      detectedFields.push('date délivrance')
     }
     if (extractedPosologie && extractedPosologie > 0) {
       posologie.value = extractedPosologie
@@ -275,6 +308,11 @@
     return `${year}-${rawMonth.padStart(2, '0')}-${rawDay.padStart(2, '0')}`
   }
 
+  function extractDateFromLabel (text: string, labelPattern: RegExp): string | null {
+    const match = text.match(new RegExp(`${labelPattern.source}\\D{0,30}(\\d{1,2}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{2,4})`, 'i'))
+    return match?.[1] ? extractDate(match[1]) : null
+  }
+
   function extractNumber (text: string, patterns: RegExp[]): number | null {
     for (const pattern of patterns) {
       const match = text.match(pattern)
@@ -307,10 +345,14 @@
       id: editingPrescription.value?.id || id,
       medicament: medicament.value.trim(),
       date: date.value ?? '',
+      dateOrdonnance: dateOrdonnance.value ?? '',
+      dateDelivrancePharmacie: dateDelivrancePharmacie.value || '',
       posologie: posologie.value,
+      posologieUnite: posologieUnite.value,
       prisesParJour: prisesParJour.value,
       duree: duree.value,
       quantite: quantite.value,
+      formeUnite: formeUnite.value,
       quantiteParBoite: quantiteParBoite.value,
       boitesNecessaires: boitesNecessaires.value,
       stockRestant: stockRestant.value,
@@ -335,6 +377,10 @@
       return false
     }
     if (!date.value) {
+      formError.value = 'Le début du traitement est obligatoire.'
+      return false
+    }
+    if (!dateOrdonnance.value) {
       formError.value = 'La date de l’ordonnance est obligatoire.'
       return false
     }
@@ -356,9 +402,13 @@
     // reset fields
     medicament.value = ''
     date.value = today
+    dateOrdonnance.value = today
+    dateDelivrancePharmacie.value = ''
     posologie.value = 20
+    posologieUnite.value = 'mg'
     prisesParJour.value = 1
     duree.value = 28
+    formeUnite.value = 'gélule'
     quantiteParBoite.value = 28
     chevauchementAutorise.value = false
     clearPrescriptionImage()
@@ -372,5 +422,12 @@
     const [year, month, day] = dateStr.split('-')
     if (!year || !month || !day) return dateStr
     return `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year}`
+  }
+
+  function formatUnit (unit: string, quantity: number): string {
+    if (quantity > 1 && unit === 'comprimé') return 'comprimés'
+    if (quantity > 1 && unit === 'gélule') return 'gélules'
+    if (quantity > 1 && unit === 'unité') return 'unités'
+    return unit
   }
 </script>
