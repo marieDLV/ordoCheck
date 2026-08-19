@@ -9,6 +9,15 @@
         outlined
       />
     </v-col>
+    <v-col cols="12" sm="6">
+      <v-text-field
+        v-model="search"
+        clearable
+        density="compact"
+        label="Rechercher un médicament"
+        prepend-inner-icon="mdi-magnify"
+      />
+    </v-col>
   </v-row>
   <v-list>
     <v-list-item v-for="p in filteredPrescriptions" :key="p.id">
@@ -24,6 +33,8 @@
           {{ p.posologie }}mg x {{ p.prisesParJour }} prises/jour, {{ p.duree }} jours
           <br>
           Fin: {{ formatDate(p.dateFin) }} | Renouvellement: {{ formatDate(p.dateRenouvellement) }} | Total: {{ p.quantite }} gélules
+          <br>
+          Boîtes: {{ p.boitesNecessaires }} x {{ p.quantiteParBoite }} | Reste: {{ p.stockRestant }} gélule(s)
           <div v-if="Array.isArray(p.motifs) && p.motifs.length > 0">
             <v-alert
               v-for="m in p.motifs || []"
@@ -36,6 +47,9 @@
         </div>
       </v-list-item-content>
       <v-list-item-action>
+        <v-btn aria-label="Modifier l’ordonnance" icon @click="editPrescription(p.id)">
+          <v-icon>mdi-pencil</v-icon>
+        </v-btn>
         <v-btn aria-label="Supprimer l’ordonnance" icon @click="removePrescription(p.id)">
           <v-icon>mdi-delete</v-icon>
         </v-btn>
@@ -50,7 +64,7 @@
   import { usePrescriptions } from '../composables/usePrescriptions'
   import { STATUS_COLOR, STATUS_ICON, STATUS_LABEL } from '../constants/prescriptions'
 
-  const { sortedPrescriptions, removePrescription } = usePrescriptions()
+  const { sortedPrescriptions, removePrescription, editPrescription } = usePrescriptions()
 
   const statusOptions = [
     { value: 'all', title: 'Toutes' },
@@ -59,10 +73,16 @@
     { value: 'non_conforme', title: 'Non conforme' },
   ]
   const selectedStatus = ref('all')
+  const search = ref('')
 
   const filteredPrescriptions = computed(() => {
-    if (selectedStatus.value === 'all') return sortedPrescriptions.value
-    return sortedPrescriptions.value.filter(p => p.status === selectedStatus.value)
+    const statusFilteredPrescriptions = selectedStatus.value === 'all'
+      ? sortedPrescriptions.value
+      : sortedPrescriptions.value.filter(p => p.status === selectedStatus.value)
+    const normalizedSearch = search.value.trim().toLowerCase()
+
+    if (!normalizedSearch) return statusFilteredPrescriptions
+    return statusFilteredPrescriptions.filter(p => p.medicament.toLowerCase().includes(normalizedSearch))
   })
 
   function formatDate (dateStr: string | undefined) {

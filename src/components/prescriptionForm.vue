@@ -1,6 +1,6 @@
 <template>
   <v-card class="pa-4">
-    <v-card-title class="text-h6 mb-2">Nouvelle ordonnance</v-card-title>
+    <v-card-title class="text-h6 mb-2">{{ isEditing ? 'Modifier l’ordonnance' : 'Nouvelle ordonnance' }}</v-card-title>
     <v-form @submit.prevent="submit">
       <v-file-input
         accept="image/*"
@@ -36,13 +36,23 @@
       <v-alert v-if="scanError" class="mb-3" density="compact" type="warning">
         {{ scanError }}
       </v-alert>
+      <v-alert v-if="formError" class="mb-3" density="compact" type="error">
+        {{ formError }}
+      </v-alert>
       <v-text-field v-model.trim="medicament" label="Nom du médicament" required />
       <v-text-field v-model="date" label="Date de l'ordonnance" required type="date" />
       <v-text-field v-model.number="posologie" label="Posologie (mg/prise)" required type="number" />
       <v-text-field v-model.number="prisesParJour" label="Nombre de prises/jour" required type="number" />
       <v-text-field v-model.number="duree" label="Durée (jours)" required type="number" />
+      <v-text-field v-model.number="quantiteParBoite" label="Quantité par boîte" required type="number" />
+      <v-alert class="mb-3" density="compact" type="info" variant="tonal">
+        Il faut {{ boitesNecessaires }} boîte(s), avec {{ stockRestant }} gélule(s) restantes après le traitement.
+      </v-alert>
       <v-checkbox v-model="chevauchementAutorise" label="Chevauchement autorisé" />
-      <v-btn color="primary" type="submit">Ajouter</v-btn>
+      <div class="d-flex ga-2">
+        <v-btn color="primary" type="submit">{{ isEditing ? 'Enregistrer' : 'Ajouter' }}</v-btn>
+        <v-btn v-if="isEditing" variant="text" @click="cancelEdition">Annuler</v-btn>
+      </div>
       <div v-if="hasSubmitted" class="mt-4">
         <v-alert dense type="info">
           Tu prends {{ prisesParJour }} gélule(s) par jour, ton traitement se termine le {{ formatDate(dateFin) }}.
@@ -54,11 +64,12 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, ref } from 'vue'
+  import type { Prescription } from '../interfaces/prescriptions'
+  import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import { recognize } from 'tesseract.js'
   import { usePrescriptions } from '../composables/usePrescriptions'
 
-  const { addPrescription, validatePrescription, getDateFin, getDateRenouvellement } = usePrescriptions()
+  const { addPrescription, updatePrescription, cancelEdit, editingPrescription, getDateFin, getDateRenouvellement } = usePrescriptions()
 
   const today = new Date().toISOString().split('T')[0]
   const medicament = ref('')
@@ -66,6 +77,7 @@
   const posologie = ref(20)
   const prisesParJour = ref(1)
   const duree = ref(28)
+  const quantiteParBoite = ref(28)
   const chevauchementAutorise = ref(false)
   const prescriptionImage = ref<File | null>(null)
   const prescriptionImagePreview = ref<string | null>(null)
@@ -73,8 +85,12 @@
   const scanProgress = ref(0)
   const scanMessage = ref('')
   const scanError = ref('')
+  const formError = ref('')
 
   const quantite = computed(() => prisesParJour.value * duree.value)
+  const boitesNecessaires = computed(() => quantiteParBoite.value > 0 ? Math.ceil(quantite.value / quantiteParBoite.value) : 0)
+  const stockRestant = computed(() => boitesNecessaires.value * quantiteParBoite.value - quantite.value)
+  const isEditing = computed(() => Boolean(editingPrescription.value))
   const dateFin = computed(() => {
     const val = date.value ? getDateFin(date.value, duree.value) : ''
     return val ?? ''
@@ -87,6 +103,22 @@
   const hasSubmitted = ref(false)
 
   onBeforeUnmount(() => {
+    clearPrescriptionImage()
+  })
+
+  watch(editingPrescription, prescription => {
+    if (!prescription) return
+
+    medicament.value = prescription.medicament
+    date.value = prescription.date
+    posologie.value = prescription.posologie
+    prisesParJour.value = prescription.prisesParJour
+    duree.value = prescription.duree
+    quantiteParBoite.value = prescription.quantiteParBoite
+    chevauchementAutorise.value = prescription.chevauchementAutorise || false
+    formError.value = ''
+    scanMessage.value = ''
+    scanError.value = ''
     clearPrescriptionImage()
   })
 
@@ -161,6 +193,10 @@
       /(?:duree|pendant|pour)\D{0,20}(\d+)\s*(?:jours?|j)\b/i,
       /(\d+)\s*(?:jours?|j)\b/i,
     ])
+    const extractedQuantiteParBoite = extractNumber(normalizedText, [
+      /(?:boite|conditionnement)\D{0,20}(\d+)\s*(?:gelules?|comprime?s?|unites?)/i,
+      /(\d+)\s*(?:gelules?|comprime?s?|unites?)\s*(?:par|\/)\s*(?:boite|conditionnement)/i,
+    ])
 
     if (extractedMedicament) {
       medicament.value = extractedMedicament
@@ -181,6 +217,10 @@
     if (extractedDuree && extractedDuree > 0) {
       duree.value = extractedDuree
       detectedFields.push('durée')
+    }
+    if (extractedQuantiteParBoite && extractedQuantiteParBoite > 0) {
+      quantiteParBoite.value = extractedQuantiteParBoite
+      detectedFields.push('quantité par boîte')
     }
 
     return detectedFields
@@ -259,33 +299,73 @@
   }
 
   function submit () {
+    if (!isFormValid()) return
+
     hasSubmitted.value = true
     const id = Date.now().toString()
-    addPrescription({
-      id,
+    const prescription: Prescription = {
+      id: editingPrescription.value?.id || id,
       medicament: medicament.value.trim(),
       date: date.value ?? '',
       posologie: posologie.value,
       prisesParJour: prisesParJour.value,
       duree: duree.value,
       quantite: quantite.value,
+      quantiteParBoite: quantiteParBoite.value,
+      boitesNecessaires: boitesNecessaires.value,
+      stockRestant: stockRestant.value,
       chevauchementAutorise: chevauchementAutorise.value,
       dateFin: dateFin.value,
       dateRenouvellement: dateRenouvellement.value,
       status: 'conforme',
       motifs: [],
-    })
+    }
+
+    if (editingPrescription.value) {
+      updatePrescription(prescription)
+    } else {
+      addPrescription(prescription)
+    }
+    resetForm()
+  }
+
+  function isFormValid (): boolean {
+    if (!medicament.value.trim()) {
+      formError.value = 'Le nom du médicament est obligatoire.'
+      return false
+    }
+    if (!date.value) {
+      formError.value = 'La date de l’ordonnance est obligatoire.'
+      return false
+    }
+    if ([posologie.value, prisesParJour.value, duree.value, quantiteParBoite.value].some(value => !Number.isFinite(value) || value <= 0)) {
+      formError.value = 'La posologie, les prises, la durée et la quantité par boîte doivent être supérieures à zéro.'
+      return false
+    }
+
+    formError.value = ''
+    return true
+  }
+
+  function cancelEdition () {
+    cancelEdit()
+    resetForm()
+  }
+
+  function resetForm () {
     // reset fields
     medicament.value = ''
     date.value = today
     posologie.value = 20
     prisesParJour.value = 1
     duree.value = 28
+    quantiteParBoite.value = 28
     chevauchementAutorise.value = false
     clearPrescriptionImage()
     scanMessage.value = ''
     scanError.value = ''
     scanProgress.value = 0
+    formError.value = ''
   }
   function formatDate (dateStr: string | undefined): string {
     if (!dateStr) return ''

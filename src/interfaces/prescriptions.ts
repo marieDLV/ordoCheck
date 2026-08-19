@@ -8,6 +8,9 @@ export interface Prescription {
   prisesParJour: number
   duree: number // jours
   quantite: number // gélules
+  quantiteParBoite: number // gélules par boîte
+  boitesNecessaires: number
+  stockRestant: number
   chevauchementAutorise?: boolean
   dateFin: string
   dateRenouvellement: string
