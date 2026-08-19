@@ -49,7 +49,7 @@
         </div>
       </v-list-item-content>
       <v-list-item-action>
-        <v-btn aria-label="Modifier l’ordonnance" icon @click="editPrescription(p.id)">
+        <v-btn aria-label="Modifier l’ordonnance" icon @click="openPrescriptionEdition(p.id)">
           <v-icon>mdi-pencil</v-icon>
         </v-btn>
         <v-btn aria-label="Supprimer l’ordonnance" icon @click="askRemovePrescription(p.id)">
@@ -78,6 +78,9 @@
   import { STATUS_COLOR, STATUS_ICON, STATUS_LABEL } from '../constants/prescriptions'
 
   const { sortedPrescriptions, removePrescription, editPrescription } = usePrescriptions()
+  const emit = defineEmits<{
+    edit: []
+  }>()
 
   const statusOptions = [
     { value: 'all', title: 'Toutes' },
@@ -129,5 +132,10 @@
       removePrescription(prescriptionToDelete.value)
     }
     cancelRemovePrescription()
+  }
+
+  function openPrescriptionEdition (id: string) {
+    editPrescription(id)
+    emit('edit')
   }
 </script>
