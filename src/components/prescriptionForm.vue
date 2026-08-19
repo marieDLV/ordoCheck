@@ -68,8 +68,8 @@
   }
   function formatDate (dateStr: string | undefined): string {
     if (!dateStr) return ''
-    const d = new Date(dateStr)
-    if (Number.isNaN(d.getTime())) return dateStr as string
-    return d.toLocaleDateString('fr-FR')
+    const [year, month, day] = dateStr.split('-')
+    if (!year || !month || !day) return dateStr
+    return `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year}`
   }
 </script>
